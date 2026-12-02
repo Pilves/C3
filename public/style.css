@@ -1,0 +1,27 @@
+body {
+  font-family: system-ui, sans-serif;
+  margin: 1rem;
+}
+#query {
+  width: 30rem;
+  max-width: 100%;
+}
+table {
+  border-collapse: collapse;
+}
+td {
+  border-bottom: 1px solid #ddd;
+  padding: 0.3rem 0.5rem;
+  vertical-align: top;
+}
+mark {
+  background: #ffd54f;
+}
+td:nth-child(3) {
+  color: #a00;
+  font-size: 0.9rem;
+}
+#record {
+  max-width: 40rem;
+  overflow-wrap: anywhere;
+}

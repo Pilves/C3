@@ -1,7 +1,14 @@
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 
-const data = JSON.parse(readFileSync(new URL("data/findings.json", import.meta.url), "utf8"));
+const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+const data = JSON.parse(read("data/findings.json"));
+
+const files = new Map([
+  ["/", { type: "text/html; charset=utf-8", content: read("public/index.html") }],
+  ["/app.js", { type: "text/javascript; charset=utf-8", content: read("public/app.js") }],
+  ["/style.css", { type: "text/css; charset=utf-8", content: read("public/style.css") }],
+]);
 
 const TYPES = ["domain", "ip", "email", "handle", "alias", "wallet"];
 
@@ -97,7 +104,9 @@ function handle(request, response) {
     const findings = byId(path.slice("/api/findings/".length));
     return send(response, findings.length > 0 ? 200 : 404, { findings });
   }
-  send(response, 404, { error: "Not found" });
+  const file = files.get(path);
+  if (file === undefined) return send(response, 404, { error: "Not found" });
+  response.writeHead(200, { "Content-Type": file.type }).end(file.content);
 }
 
 export const server = createServer(handle);

@@ -1,0 +1,26 @@
+<!doctype html>
+<title>Findings</title>
+
+<link rel="stylesheet" href="/style.css" />
+<input
+  id="query"
+  type="search"
+  aria-label="Search"
+  placeholder="Search entities and notes"
+  autofocus
+/>
+<select id="types" aria-label="Type">
+  <option value="">all types</option>
+</select>
+
+<p id="status" role="status"></p>
+<table>
+  <tbody id="rows"></tbody>
+</table>
+
+<dialog id="record" closedby="any">
+  <button id="close">Close</button>
+  <p id="details"></p>
+</dialog>
+
+<script type="module" src="/app.js"></script>
