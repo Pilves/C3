@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
 
 const data = JSON.parse(readFileSync(new URL("data/findings.json", import.meta.url), "utf8"));
 
@@ -29,10 +30,10 @@ export function search(query, type, caseId) {
   // Each word once
   const words = [...new Set(fold(query).match(/\S+/g) ?? [])];
   const wantedCase = caseId?.trim().toUpperCase();
+  const wantedType = type?.trim().toLowerCase();
   const found = records.filter((record) => {
-    if (type && record.type.trim().toLowerCase() !== type) return false;
+    if (wantedType && record.type.trim().toLowerCase() !== wantedType) return false;
     if (wantedCase && !caseIdsOf(record).includes(wantedCase)) return false;
-    õ;
     const text = fold(`${record.entity}\n${record.notes ?? ""}`);
     return words.every((word) => text.includes(word));
   });
@@ -56,11 +57,11 @@ function problemsOf(record) {
   const original = copyIds.sort()[0];
   if (original !== record.id) problems.push(`re-import of ${original}`);
   if (withId.get(record.id).length > 1) problems.push("shared id: another record has it too");
-  if (!/https?:\/\/.test(record.sourceUrl)) problems.push("source is not a web like");
+  if (!/^https?:\/\/.*/.test(record.sourceUrl)) problems.push("source is not a web link");
   const label = record.type.trim().toLowerCase();
   if (!TYPES.includes(label)) problems.push("unknown type");
   else if (label !== record.type) problems.push("type label written differently");
-  const caseId= record.caseId;
+  const caseId = record.caseId;
   if (typeof caseId !== "string" || caseId !== caseId.trim().toUpperCase()) {
     problems.push("case id missing, a list, or written differently");
   }
@@ -71,7 +72,34 @@ function problemsOf(record) {
   return problems;
 }
 
-// load problems once at start-up 
+// load problems once at start-up
 for (const record of records) record.problems = problemsOf(record);
 
-export canst byId = (id) => withId.get(id) ?? [];
+export const byId = (id) => withId.get(id) ?? [];
+
+function send(response, status, value) {
+  response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
+}
+
+// -- SERVER --
+
+function handle(request, response) {
+  const url = URL.parse(request.url, "http://localhost");
+  if (url === null) return send(response, 400, { error: "Bad URL" });
+  const path = url.pathname;
+  if (path === "/api/findings") {
+    const type = url.searchParams.get("type");
+    if (type && !TYPES.includes(type)) return send(response, 400, { error: "Unknown type" });
+    const hits = search(url.searchParams.get("q") ?? "", type, url.searchParams.get("case"));
+    return send(response, 200, { hits });
+  }
+  if (path.startsWith("/api/findings/")) {
+    const findings = byId(path.slice("/api/findings/".length));
+    return send(response, findings.length > 0 ? 200 : 404, { findings });
+  }
+  send(response, 404, { error: "Not found" });
+}
+
+export const server = createServer(handle);
+
+if (import.meta.main) server.listen(process.env.PORT || 3000, process.env.HOST || "127.0.0.1");
