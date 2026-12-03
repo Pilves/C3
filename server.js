@@ -131,7 +131,10 @@ const INVALID_ARGUMENTS = {
 };
 
 async function mcp(request, response) {
+  if (request.headers.origin !== undefined) return response.writeHead(403).end();
+
   const body = await json(request).catch(() => undefined);
+
   const reply = (status, outcome) =>
     send(response, status, { jsonrpc: "2.0", id: body?.id, ...outcome });
   const fail = (code, message, data) =>
@@ -141,6 +144,19 @@ async function mcp(request, response) {
   const isRequest = body?.jsonrpc === "2.0" && typeof body.method === "string";
   if (!isRequest) return fail(-32500, "Not a JSON-RPC 2.0 request");
   if (body.id === undefined) return response.writeHead(202).end();
+  const meta = body.params?._meta ?? {};
+  const version = request.headers["mcp-protocol-version"];
+  let name = request.headers["mcp-name"];
+  if (name?.startsWith("=?base64?")) name = Buffer.from(name.slice(9, -2), "base64").toString();
+  const headersMatch =
+    version !== undefined &&
+    version === meta["io.modelcontextprotocol/protocolVersion"] &&
+    request.headers["mcp-method"] === body.method &&
+    (body.method !== "tools/call" || (name !== undefined && name == body.params.name));
+  if (!headersMatch) return fail(-32020, "An MCP header is missing or differs from the body");
+  if (version !== VERSION) return fail(-32022, "Unsupported version", { supported: [VERSION] });
+  if (!meta["io.modelcontextprotocol/clientCapabilities"]) return fail(-326002, "No capabilities");
+
   if (body.method === "server/discover") return done(DISCOVERY);
   if (body.method === "tools/list") return done({ tools: TOOLS, ...CACHE_HINTS });
   if (body.method !== "tools/call") return fail(-32601, "Method not found");
