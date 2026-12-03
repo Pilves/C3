@@ -11,7 +11,7 @@ console.log("== 1. Totals ==");
 console.log(` the file says: ${data._meta.count}  records counted: ${findings.length}`);
 console.log(` fields of the first record: ${Object.keys(findings[0]).join(",")}`);
 
-console.log("/n");
+console.log("\n");
 console.log("== 2. Notes ==");
 let notesMissing = 0;
 let notesNull = 0;
@@ -27,7 +27,7 @@ console.log(`  no notes field at all: ${notesMissing}`);
 console.log(` notes is null: ${notesNull}`);
 
 
-console.log("/n");
+console.log("\n");
 console.log("== 3. caseId ==");
 let caseText = 0;
 let caseList = 0;

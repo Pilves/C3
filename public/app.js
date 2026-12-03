@@ -44,7 +44,7 @@ function show(finding) {
   const lines = [];
   for (const [field, value] of Object.entries(fields)) {
     const text = Array.isArray(value) ? value.join("; ") : value;
-    (lines.push(`${field}: ${text}`), document.createElement("br"));
+    lines.push(`${field}: ${text}`, document.createElement("br"));
   }
   const source = document.createElement("a");
   source.textContent = sourceUrl;

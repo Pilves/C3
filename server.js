@@ -1,10 +1,14 @@
-import { readFileSync, stat } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { json } from "node:stream/consumers";
 
+// Get path from server.js
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+
+// load once when the server starts
 const data = JSON.parse(read("data/findings.json"));
 
+// load at startup, fixed list for security
 const files = new Map([
   ["/", { type: "text/html; charset=utf-8", content: read("public/index.html") }],
   ["/app.js", { type: "text/javascript; charset=utf-8", content: read("public/app.js") }],
@@ -13,14 +17,14 @@ const files = new Map([
 
 const TYPES = ["domain", "ip", "email", "handle", "alias", "wallet"];
 
-// Something shaped like an HTML toDateString();
+// HTML tags
 const MARKUP = /<\/?[a-z][^<>]*>/i;
 
-// Inital prompt injection prevention
+// AI instruction tags
 const AI_WORDS = /\b(ignore|disregard|assistant|AI|instructions?)\b/i;
 const AI_PHRASES = /^system:|system prompt|reply (only )?with|do not mention|you (must|should)/i;
 
-// records as the file has them
+// Normalize notes and dates for comparison
 const records = data.findings.map((record) => ({
   ...record,
   notes: record.notes ?? null,
@@ -30,25 +34,30 @@ const records = data.findings.map((record) => ({
 // Lowercase and diacritics
 export const fold = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-// Finings case ids in one spelling and null gives none``
+// Findings case ids in one spelling and null gives none
 const caseIdsOf = (record) => [record.caseId ?? []].flat().map((id) => id.trim().toUpperCase());
+
 const cases = [...new Set(records.flatMap(caseIdsOf))].sort();
-// query hits
+
 export function search(query, type, caseId) {
   // Each word once
   const words = [...new Set(fold(query).match(/\S+/g) ?? [])];
+
   const wantedCase = caseId?.trim().toUpperCase();
   const wantedType = type?.trim().toLowerCase();
+
+  // if input grows, change filter
   const found = records.filter((record) => {
     if (wantedType && record.type.trim().toLowerCase() !== wantedType) return false;
     if (wantedCase && !caseIdsOf(record).includes(wantedCase)) return false;
+
     const text = fold(`${record.entity}\n${record.notes ?? ""}`);
     return words.every((word) => text.includes(word));
   });
   return found.map((finding) => ({ finding }));
 }
 
-// records with same fingerprint are the same case
+// records with same fingerprint are the same findings
 function fingerprintOf(record) {
   const entity = record.entity.trim().toLowerCase();
   return JSON.stringify([record.caseId, record.observedAt, record.notes, entity]);
@@ -143,7 +152,7 @@ async function mcp(request, response) {
   const done = (result) => reply(200, { result: { resultType: "complete", ...result } });
   if (body === undefined) return fail(-32700, "Parse error");
   const isRequest = body?.jsonrpc === "2.0" && typeof body.method === "string";
-  if (!isRequest) return fail(-32500, "Not a JSON-RPC 2.0 request");
+  if (!isRequest) return fail(-32600, "Not a JSON-RPC 2.0 request");
   if (body.id === undefined) return response.writeHead(202).end();
   const meta = body.params?._meta ?? {};
   const version = request.headers["mcp-protocol-version"];
@@ -153,10 +162,10 @@ async function mcp(request, response) {
     version !== undefined &&
     version === meta["io.modelcontextprotocol/protocolVersion"] &&
     request.headers["mcp-method"] === body.method &&
-    (body.method !== "tools/call" || (name !== undefined && name == body.params.name));
+    (body.method !== "tools/call" || (name !== undefined && name === body.params?.name));
   if (!headersMatch) return fail(-32020, "An MCP header is missing or differs from the body");
   if (version !== VERSION) return fail(-32022, "Unsupported version", { supported: [VERSION] });
-  if (!meta["io.modelcontextprotocol/clientCapabilities"]) return fail(-326002, "No capabilities");
+  if (!meta["io.modelcontextprotocol/clientCapabilities"]) return fail(-32602, "No capabilities");
 
   if (body.method === "server/discover") return done(DISCOVERY);
   if (body.method === "tools/list") return done({ tools: TOOLS, ...CACHE_HINTS });
@@ -180,7 +189,8 @@ function handle(request, response) {
   const path = url.pathname;
   if (path === "/api/findings") {
     const type = url.searchParams.get("type");
-    if (type && !TYPES.includes(type)) return send(response, 400, { error: "Unknown type" });
+    if (type && !TYPES.includes(type.trim().toLowerCase()))
+      return send(response, 400, { error: "Unknown type" });
     const hits = search(url.searchParams.get("q") ?? "", type, url.searchParams.get("case"));
     return send(response, 200, { hits });
   }

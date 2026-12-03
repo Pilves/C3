@@ -1,8 +1,8 @@
 FROM docker.io/library/node:24-alpine
 WORKDIR /app
 
-COPY package.json server.js ./ 
-COPY data data 
+COPY package.json server.js ./
+COPY data data
 COPY public public
 
 USER node
