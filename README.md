@@ -106,15 +106,5 @@ guess types from what an entity looks like.
 
 Timestamps come in three formats: 730 ISO with `Z`, 180 with a `+02:00`/`+03:00` offset,
 and 122 epoch milliseconds. All are converted to ISO in UTC on load. The instant is kept;
-the original offset isn't.
 
-## Limitations
-
-- Search is substring matching, so it doesn't know Estonian word forms. `kampaaniat`
-  doesn't find `kampaanias`. Nothing is translated either: `phishing` doesn't find
-  `õngitsus`. Folding also merges õ, ö and o.
-- The tests cover search and lookup, not the HTTP or MCP layer.
-- From the MCP spec I left out the optional parts: sessions, SSE, `initialize` and tool
-  descriptions. Access control and rate limiting are MUSTs that aren't met; see Security.
-  Notifications skip the header, version and `_meta` checks and get a 202, because the
-  server doesn't act on them.
+AI was used throughout the whole process. Thinking through this project, creating inital prototypes and finally in this README.
