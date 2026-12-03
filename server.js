@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, stat } from "node:fs";
 import { createServer } from "node:http";
+import { json } from "node:stream/consumers";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const data = JSON.parse(read("data/findings.json"));
@@ -17,7 +18,7 @@ const MARKUP = /<\/?[a-z][^<>]*>/i;
 
 // Inital prompt injection prevention
 const AI_WORDS = /\b(ignore|disregard|assistant|AI|instructions?)\b/i;
-const AI_PHRASES = /^system:|system prompt|reply (only )?with|do not mention|you(must|should)/i;
+const AI_PHRASES = /^system:|system prompt|reply (only )?with|do not mention|you (must|should)/i;
 
 // records as the file has them
 const records = data.findings.map((record) => ({
@@ -31,7 +32,7 @@ export const fold = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLow
 
 // Finings case ids in one spelling and null gives none``
 const caseIdsOf = (record) => [record.caseId ?? []].flat().map((id) => id.trim().toUpperCase());
-
+const cases = [...new Set(records.flatMap(caseIdsOf))].sort();
 // query hits
 export function search(query, type, caseId) {
   // Each word once
@@ -88,6 +89,67 @@ function send(response, status, value) {
   response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
 }
 
+// -- MCP --
+const VERSION = "2026-07-28";
+const CACHE_HINTS = { ttlMs: 3_600_000, cacheScope: "public" };
+const DISCOVERY = { supportedVersions: [VERSION], capabilities: { tools: {} }, ...CACHE_HINTS };
+
+const objectSchema = (properties, required) => ({ type: "object", properties, required });
+
+const searchSchema = objectSchema(
+  {
+    query: { type: "string" },
+    type: { enum: TYPES },
+    case: { type: "string" },
+    limit: { type: "integer", minimum: 1, maximum: 100, default: 20 },
+  },
+  ["query"],
+);
+
+const TOOLS = [
+  { name: "search_findings", inputSchema: searchSchema },
+  { name: "get_finding", inputSchema: objectSchema({ id: { type: "string" } }, ["id"]) },
+  { name: "list_cases", inputSchema: objectSchema({}) },
+];
+
+function callTool(name, args) {
+  if (name === "list_cases") return { cases };
+  if (name === "get_finding" && typeof args.id === "string") return { findings: byId(args.id) };
+  if (name !== "search_findings") return undefined;
+  const { query, type, case: caseId, limit = 20 } = args;
+  const typeIsValid = type === undefined || TYPES.includes(type);
+  const caseIsValid = caseId === undefined || typeof caseId === "string";
+  const limitIsValid = Number.isInteger(limit) && limit >= 1 && limit <= 100;
+  if (typeof query !== "string" || !typeIsValid || !caseIsValid || !limitIsValid) return undefined;
+  const hits = search(query, type, caseId);
+  return { total: hits.length, hits: hits.slice(0, limit) };
+}
+
+const INVALID_ARGUMENTS = {
+  isError: true,
+  content: [{ type: "text", text: "Invalid arguments: see the tool's inputSchema" }],
+};
+
+async function mcp(request, response) {
+  const body = await json(request).catch(() => undefined);
+  const reply = (status, outcome) =>
+    send(response, status, { jsonrpc: "2.0", id: body?.id, ...outcome });
+  const fail = (code, message, data) =>
+    reply(code === -32601 ? 404 : 400, { error: { code, message, data } });
+  const done = (result) => reply(200, { result: { resultType: "complete", ...result } });
+  if (body === undefined) return fail(-32700, "Parse error");
+  const isRequest = body?.jsonrpc === "2.0" && typeof body.method === "string";
+  if (!isRequest) return fail(-32500, "Not a JSON-RPC 2.0 request");
+  if (body.id === undefined) return response.writeHead(202).end();
+  if (body.method === "server/discover") return done(DISCOVERY);
+  if (body.method === "tools/list") return done({ tools: TOOLS, ...CACHE_HINTS });
+  if (body.method !== "tools/call") return fail(-32601, "Method not found");
+  if (!TOOLS.some((tool) => tool.name === body.params?.name)) return fail(-32602, "Unknown tool");
+  const result = callTool(body.params?.name, body.params?.arguments ?? {});
+  if (result === undefined) return done(INVALID_ARGUMENTS);
+  done({ structuredContent: result, content: [{ type: "text", text: JSON.stringify(result) }] });
+}
+
 // -- SERVER --
 
 function handle(request, response) {
@@ -104,6 +166,7 @@ function handle(request, response) {
     const findings = byId(path.slice("/api/findings/".length));
     return send(response, findings.length > 0 ? 200 : 404, { findings });
   }
+  if (path === "/mcp") return mcp(request, response);
   const file = files.get(path);
   if (file === undefined) return send(response, 404, { error: "Not found" });
   response.writeHead(200, { "Content-Type": file.type }).end(file.content);
