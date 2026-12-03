@@ -86,7 +86,8 @@ for (const record of records) record.problems = problemsOf(record);
 export const byId = (id) => withId.get(id) ?? [];
 
 function send(response, status, value) {
-  response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
+  const text = JSON.stringify(value);
+  response.writeHead(status, { "Content-Type": "application/json" }).end(text);
 }
 
 // -- MCP --
@@ -168,7 +169,12 @@ async function mcp(request, response) {
 
 // -- SERVER --
 
+const extraHosts = (process.env.ALLOWED_HOSTS ?? "").toLowerCase().split(",");
+const allowedHosts = ["localhost", "127.0.0.1", ...extraHosts.filter((host) => host !== "")];
+
 function handle(request, response) {
+  const host = (request.headers.host ?? "").split(":")[0].toLowerCase();
+  if (!allowedHosts.includes(host)) return send(response, 403, { error: "Unknown host" });
   const url = URL.parse(request.url, "http://localhost");
   if (url === null) return send(response, 400, { error: "Bad URL" });
   const path = url.pathname;
@@ -188,6 +194,17 @@ function handle(request, response) {
   response.writeHead(200, { "Content-Type": file.type }).end(file.content);
 }
 
-export const server = createServer(handle);
+export const server = createServer(async (request, response) => {
+  const policy = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+  response.setHeader("Content-Security-Policy", policy);
+  response.setHeader("X-Content-Type-Options", "nosniff");
+  response.setHeader("Referrer-Policy", "no-referrer");
+  try {
+    await handle(request, response);
+  } catch (error) {
+    console.error(error);
+    if (!response.headersSent) send(response, 500, { error: "Internal server error" });
+  }
+});
 
 if (import.meta.main) server.listen(process.env.PORT || 3000, process.env.HOST || "127.0.0.1");
