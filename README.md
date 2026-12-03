@@ -105,6 +105,6 @@ handle labelled `ip`, and F-10380 is an email labelled `handle`. The label wins;
 guess types from what an entity looks like.
 
 Timestamps come in three formats: 730 ISO with `Z`, 180 with a `+02:00`/`+03:00` offset,
-and 122 epoch milliseconds. All are converted to ISO in UTC on load. The instant is kept;
+and 122 epoch milliseconds. All are converted to ISO in UTC on load. The instant is kept the originl offset isn't.
 
-AI was used throughout the whole process. Thinking through this project, creating inital prototypes and finally in this README.
+AI was used throughout the whole process. Thinking through this project, creating initial prototypes and finally in this README.
